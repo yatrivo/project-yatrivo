@@ -36,6 +36,7 @@ const envSchema = z.object({
   AWS_SECRET_ACCESS_KEY: z.string().optional().or(z.literal("")),
   AWS_REGION: z.string().default("ap-southeast-1"),
   ADMIN_WHATSAPP_NUMBER: z.string().default("919876543210"),
+  WHATSAPP_ENABLED: z.string().optional().default("false"),
   WHATSAPP_PROVIDER: z.string().optional().or(z.literal("")),
   WHATSAPP_API_BASE_URL: z.string().url().optional().or(z.literal("")),
   WHATSAPP_API_TOKEN: z.string().optional().or(z.literal("")),
@@ -125,6 +126,13 @@ export const isStorageConfigured = Boolean(
 export const isWhatsAppProviderConfigured = Boolean(
   (env.WHATSAPP_ACCESS_TOKEN && env.WHATSAPP_PHONE_NUMBER_ID) ||
   (env.WHATSAPP_PROVIDER && env.WHATSAPP_API_BASE_URL && env.WHATSAPP_API_TOKEN)
+);
+
+export const isWhatsAppOutboundEnabled = Boolean(
+  isWhatsAppProviderConfigured &&
+  (env.WHATSAPP_ENABLED === "true" ||
+    (env.NODE_ENV === "production" && env.WHATSAPP_ENABLED !== "false")) &&
+  process.env.IS_TEST_DATABASE !== "true"
 );
 
 

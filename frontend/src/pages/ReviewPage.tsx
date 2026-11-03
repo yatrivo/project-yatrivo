@@ -142,8 +142,9 @@ export default function ReviewPage() {
     }
     if (!rating) errs.rating = "Please select a rating.";
 
-    if (!token && !selectedTripId) {
-      errs.trip = "Please choose the trip you took.";
+    if (!token) {
+      setErrors({ form: "A verified review invitation link is required to submit feedback." });
+      return;
     }
 
     if (Object.keys(errs).length > 0) {
@@ -155,15 +156,13 @@ export default function ReviewPage() {
     setLoading(true);
 
     try {
-      if (token) {
-        await reviewsApi.submitReview({
-          token,
-          rating,
-          body: text.trim(),
-          reviewerName: name.trim(),
-          photos: reviewPhotos
-        });
-      }
+      await reviewsApi.submitReview({
+        token,
+        rating,
+        body: text.trim(),
+        reviewerName: name.trim(),
+        photos: reviewPhotos
+      });
       setSubmitted(true);
     } catch (err: any) {
       setErrors({ form: err?.message || "Failed to submit review. Please try again." });
@@ -318,8 +317,50 @@ export default function ReviewPage() {
           </div>
         )}
 
-        {/* Active Form */}
-        {!tokenLoading && !tokenError && (!tokenData || !tokenData.alreadySubmitted) && !submitted && (
+        {/* Missing Token Notice */}
+        {!token && (
+          <div className="bg-white rounded-2xl border border-[#e2e8f0] p-8 sm:p-10 text-center shadow-xs space-y-4">
+            <div className="w-14 h-14 rounded-full bg-amber-50 text-amber-600 flex items-center justify-center mx-auto text-2xl">
+              ✉️
+            </div>
+            <div>
+              <h2 className="text-xl sm:text-2xl font-bold text-[#0f2922]" style={{ fontFamily: "var(--font-serif, serif)" }}>
+                Verified Review Link Required
+              </h2>
+              <p className="text-xs sm:text-sm text-[#4a5568] mt-2 max-w-md mx-auto leading-relaxed">
+                To guarantee genuine experiences, Yatrivo reviews are collected exclusively from verified travellers through personal review invitation links sent after trip completion.
+              </p>
+            </div>
+            <div className="bg-[#f7f8f5] p-4 rounded-xl text-xs text-[#718096] max-w-md mx-auto border border-[#e2e8f0] text-left space-y-1.5">
+              <p className="font-semibold text-[#0f2922]">Recently completed a journey with us?</p>
+              <p>Please check your WhatsApp or SMS messages for your personalized review invitation link.</p>
+              <p>
+                Need assistance finding your link? Contact our team at{" "}
+                <a href="mailto:support@yatrivo.com" className="text-[#e8622a] font-medium underline">
+                  support@yatrivo.com
+                </a>
+                .
+              </p>
+            </div>
+            <div className="pt-2 flex items-center justify-center gap-3 flex-wrap">
+              <Link
+                to="/reviews"
+                className="px-5 py-2.5 bg-[#0f2922] text-white text-xs font-semibold rounded-xl hover:bg-[#1b4332] transition"
+              >
+                Browse Verified Reviews
+              </Link>
+              <Link
+                to="/"
+                className="px-5 py-2.5 border border-[#e2e8f0] text-[#0f2922] text-xs font-semibold rounded-xl hover:border-[#0f2922] transition"
+              >
+                Return to Homepage
+              </Link>
+            </div>
+          </div>
+        )}
+
+        {/* Active Form (Only available for verified tokens) */}
+        {Boolean(token) && !tokenLoading && !tokenError && (!tokenData || !tokenData.alreadySubmitted) && !submitted && (
           <form onSubmit={handleSubmit} className="bg-white rounded-2xl border border-[#e2e8f0] p-6 sm:p-8 shadow-xs space-y-6">
             {/* Context Badge if from Token */}
             {tokenData && (
@@ -365,27 +406,6 @@ export default function ReviewPage() {
               {errors.name && <p className="text-red-500 text-xs mt-1">{errors.name}</p>}
             </div>
 
-            {/* Trip Selector (only if token not provided) */}
-            {!token && (
-              <div>
-                <label className="block text-[13px] sm:text-xs font-bold text-[#0f2922] uppercase tracking-wider mb-1.5">
-                  Select Trip <span className="text-[#e8622a]">*</span>
-                </label>
-                <select
-                  value={selectedTripId}
-                  onChange={(e) => setSelectedTripId(e.target.value)}
-                  className="w-full border border-[#e2e8f0] rounded-xl px-4 py-2.5 text-sm text-[#0f2922] focus:outline-none focus:border-[#0f2922] bg-white"
-                >
-                  <option value="">Choose trip...</option>
-                  {(trips || []).map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </select>
-                {errors.trip && <p className="text-red-500 text-xs mt-1">{errors.trip}</p>}
-              </div>
-            )}
 
             {/* Written Review */}
             <div>

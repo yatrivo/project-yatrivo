@@ -4,9 +4,14 @@ import { logger } from "../config/logger";
 
 export const ALLOWED_RASTER_MIME_TYPES = new Set([
   "image/jpeg",
+  "image/jpg",
+  "image/pjpeg",
+  "image/jfif",
   "image/png",
+  "image/x-png",
   "image/webp",
-  "image/gif"
+  "image/gif",
+  "image/avif"
 ]);
 
 export const MAX_IMAGE_DIMENSION = 12000;
@@ -14,10 +19,37 @@ const MAX_INPUT_PIXELS = MAX_IMAGE_DIMENSION * MAX_IMAGE_DIMENSION;
 
 const MIME_TO_SHARP_FORMAT: Record<string, string> = {
   "image/jpeg": "jpeg",
+  "image/jpg": "jpeg",
+  "image/pjpeg": "jpeg",
+  "image/jfif": "jpeg",
   "image/png": "png",
+  "image/x-png": "png",
   "image/webp": "webp",
-  "image/gif": "gif"
+  "image/gif": "gif",
+  "image/avif": "heif"
 };
+
+const FORMAT_TO_CANONICAL_MIME: Record<string, string> = {
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  gif: "image/gif",
+  heif: "image/avif"
+};
+
+function isHeicBuffer(buffer: Buffer): boolean {
+  if (buffer.length < 12) return false;
+  const ftyp = buffer.toString("ascii", 4, 8);
+  if (ftyp !== "ftyp") return false;
+  const brand = buffer.toString("ascii", 8, 12).toLowerCase();
+  return (
+    brand === "heic" ||
+    brand === "heix" ||
+    brand === "hevc" ||
+    brand === "mif1" ||
+    brand === "msf1"
+  );
+}
 
 export interface GeneratedVariantBuffer {
   buffer: Buffer;
@@ -170,27 +202,34 @@ export async function validateAndProcessImage(
   declaredMimeType: string,
   options?: { generateVariants?: boolean }
 ): Promise<ProcessedImageResult> {
-  const normalizedMime = declaredMimeType.toLowerCase().trim();
+  const normalizedMime = (declaredMimeType || "").toLowerCase().trim();
 
-  // 1. Check declared MIME type
-  if (normalizedMime === "image/svg+xml") {
+  // 1. Check for SVG (strictly disallowed)
+  if (
+    normalizedMime === "image/svg+xml" ||
+    (buffer.length > 0 && buffer.slice(0, 100).toString("utf8").toLowerCase().includes("<svg"))
+  ) {
     throw new AppError(
       400,
       "INVALID_FILE_TYPE",
-      "SVG uploads are not permitted. Please upload a standard image (JPEG, PNG, or WEBP)."
+      "SVG uploads are not permitted. Please upload a standard raster image (JPEG, PNG, WebP, or AVIF)."
     );
   }
 
-  const expectedFormat = MIME_TO_SHARP_FORMAT[normalizedMime];
-  if (!expectedFormat || !ALLOWED_RASTER_MIME_TYPES.has(normalizedMime)) {
+  // 2. Check for Apple HEIC/HEIF (cannot be decoded directly without libheif patent codecs)
+  if (
+    normalizedMime.includes("heic") ||
+    normalizedMime.includes("heif") ||
+    isHeicBuffer(buffer)
+  ) {
     throw new AppError(
       400,
-      "INVALID_FILE_TYPE",
-      `Invalid or unsupported file type "${declaredMimeType}". Allowed types: JPEG, PNG, WEBP, GIF.`
+      "UNSUPPORTED_IMAGE_FORMAT",
+      "Apple HEIC/HEIF photos are not directly supported by the server. Please export or convert your photo to JPEG, PNG, or WebP before uploading."
     );
   }
 
-  // 2. Decode image buffer to inspect actual format and dimensions
+  // 3. Decode image buffer to inspect actual format and dimensions using Sharp
   let metadata: sharp.Metadata;
   try {
     metadata = await sharp(buffer, { limitInputPixels: MAX_INPUT_PIXELS }).metadata();
@@ -202,16 +241,25 @@ export async function validateAndProcessImage(
     );
   }
 
-  // 3. Format mismatch check
-  if (!metadata.format || metadata.format !== expectedFormat) {
+  // 4. Verify detected image format against supported raster decoders
+  const detectedFormat = metadata.format?.toLowerCase();
+  const isAllowedFormat =
+    detectedFormat &&
+    (detectedFormat === "jpeg" ||
+      detectedFormat === "png" ||
+      detectedFormat === "webp" ||
+      detectedFormat === "gif" ||
+      detectedFormat === "heif");
+
+  if (!isAllowedFormat) {
     throw new AppError(
       400,
-      "MIME_TYPE_MISMATCH",
-      `Declared MIME type "${declaredMimeType}" does not match actual image format "${metadata.format || "unknown"}"`
+      "INVALID_FILE_TYPE",
+      `Unsupported image format "${detectedFormat || "unknown"}". Allowed formats: JPEG, PNG, WebP, AVIF, GIF.`
     );
   }
 
-  // 4. Valid dimensions check
+  // 5. Valid dimensions check
   if (!metadata.width || !metadata.height || metadata.width <= 0 || metadata.height <= 0) {
     throw new AppError(
       400,
@@ -233,10 +281,17 @@ export async function validateAndProcessImage(
   let effectiveWidth = isRotated90 ? metadata.height : metadata.width;
   let effectiveHeight = isRotated90 ? metadata.width : metadata.height;
 
-  // 5. Re-encode / sanitize image where applicable
+  // 6. Re-encode / sanitize image where applicable
+  // If AVIF (detected as heif), re-encode to WebP so it is universally viewable across all devices
   let processedBuffer = buffer;
+  let canonicalFormat = detectedFormat === "heif" ? "webp" : detectedFormat;
+  let canonicalMime =
+    detectedFormat === "heif"
+      ? "image/webp"
+      : FORMAT_TO_CANONICAL_MIME[detectedFormat] || normalizedMime || "image/jpeg";
+
   try {
-    if (expectedFormat === "jpeg") {
+    if (detectedFormat === "jpeg") {
       const { data, info } = await sharp(buffer, { limitInputPixels: MAX_INPUT_PIXELS })
         .rotate()
         .jpeg({ quality: 90, mozjpeg: true })
@@ -244,7 +299,7 @@ export async function validateAndProcessImage(
       processedBuffer = data;
       effectiveWidth = info.width;
       effectiveHeight = info.height;
-    } else if (expectedFormat === "png") {
+    } else if (detectedFormat === "png") {
       const { data, info } = await sharp(buffer, { limitInputPixels: MAX_INPUT_PIXELS })
         .rotate()
         .png({ compressionLevel: 8 })
@@ -252,12 +307,14 @@ export async function validateAndProcessImage(
       processedBuffer = data;
       effectiveWidth = info.width;
       effectiveHeight = info.height;
-    } else if (expectedFormat === "webp") {
+    } else if (detectedFormat === "webp" || detectedFormat === "heif") {
       const { data, info } = await sharp(buffer, { limitInputPixels: MAX_INPUT_PIXELS })
         .rotate()
         .webp({ quality: 90 })
         .toBuffer({ resolveWithObject: true });
       processedBuffer = data;
+      canonicalFormat = "webp";
+      canonicalMime = "image/webp";
       effectiveWidth = info.width;
       effectiveHeight = info.height;
     }
@@ -266,7 +323,7 @@ export async function validateAndProcessImage(
     processedBuffer = buffer;
   }
 
-  // 6. Generate variants if requested (enabled by default)
+  // 7. Generate variants if requested (enabled by default)
   const shouldGenerateVariants = options?.generateVariants !== false;
   const variants = shouldGenerateVariants
     ? await generateImageVariants(processedBuffer)
@@ -274,10 +331,10 @@ export async function validateAndProcessImage(
 
   return {
     buffer: processedBuffer,
-    mimeType: normalizedMime,
+    mimeType: canonicalMime,
     width: effectiveWidth,
     height: effectiveHeight,
-    format: expectedFormat,
+    format: canonicalFormat,
     variants
   };
 }

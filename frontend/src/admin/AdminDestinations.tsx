@@ -9,6 +9,8 @@ import MultiMediaPicker from "@/components/MultiMediaPicker";
 import { clientCache } from "@/utils/clientCache";
 
 export interface DestFormData {
+  id?: string;
+  slug?: string;
   name: string;
   tagline: string;
   description: string;
@@ -26,6 +28,8 @@ export interface DestFormData {
 }
 
 export const EMPTY_FORM: DestFormData = {
+  id: undefined,
+  slug: undefined,
   name: "",
   tagline: "",
   description: "",
@@ -44,6 +48,8 @@ export const EMPTY_FORM: DestFormData = {
 
 export function destToForm(d: Destination): DestFormData {
   return {
+    id: d.id,
+    slug: d.slug,
     name: d.name,
     tagline: d.tagline || "",
     description: d.description || "",
@@ -233,7 +239,7 @@ export function DestinationModal({
             }}
             context={{
               destinationId: form.id,
-              destinationSlug: form.slug,
+              destinationSlug: form.slug || (form.name ? form.name.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-") : undefined),
               destinationName: form.name,
               category: "destinations"
             }}
@@ -254,7 +260,7 @@ export function DestinationModal({
             }}
             context={{
               destinationId: form.id,
-              destinationSlug: form.slug,
+              destinationSlug: form.slug || (form.name ? form.name.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-") : undefined),
               destinationName: form.name,
               category: "destinations"
             }}

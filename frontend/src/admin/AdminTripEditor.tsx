@@ -136,6 +136,9 @@ export default function AdminTripEditor({ setAdminPage }: Props = {}) {
         if (fresh.gallery && fresh.gallery.length > 0) {
           setGalleryUrls(fresh.gallery);
         }
+        if (fresh.galleryMedia && fresh.galleryMedia.length > 0) {
+          setGalleryMediaIds(fresh.galleryMedia.map((m: any) => m.mediaId));
+        }
       }).catch((err) => {
         console.warn("Could not fetch trip for editing:", err);
       });
@@ -236,6 +239,12 @@ export default function AdminTripEditor({ setAdminPage }: Props = {}) {
   const [galleryUrls, setGalleryUrls] = useState<string[]>(() => {
     if (existingTrip?.gallery && existingTrip.gallery.length > 0) {
       return existingTrip.gallery;
+    }
+    return [];
+  });
+  const [galleryMediaIds, setGalleryMediaIds] = useState<string[]>(() => {
+    if (existingTrip?.galleryMedia && existingTrip.galleryMedia.length > 0) {
+      return existingTrip.galleryMedia.map((m) => m.mediaId);
     }
     return [];
   });
@@ -374,6 +383,7 @@ export default function AdminTripEditor({ setAdminPage }: Props = {}) {
         image: tripImage.trim(),
         coverMediaId: coverMediaId || undefined,
         gallery: cleanGallery,
+        galleryMediaIds: galleryMediaIds.length > 0 ? galleryMediaIds : undefined,
         destinationIds: selectedDestinationIds,
         primaryDestinationId: primaryDestinationId || selectedDestinationIds[0],
         highlights: cleanHighlightCards,
@@ -1070,7 +1080,11 @@ export default function AdminTripEditor({ setAdminPage }: Props = {}) {
                 label="Trip Gallery Photos"
                 description="Upload multiple photos from your device or select multiple images from the media library at once."
                 values={galleryUrls}
-                onChange={(urls) => setGalleryUrls(urls)}
+                mediaIds={galleryMediaIds}
+                onChange={(urls, ids) => {
+                  setGalleryUrls(urls);
+                  if (ids) setGalleryMediaIds(ids as string[]);
+                }}
                 context={{
                   destinationId: primaryDest?.id,
                   destinationSlug: primaryDest?.slug,

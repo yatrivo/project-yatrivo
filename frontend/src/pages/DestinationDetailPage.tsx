@@ -32,8 +32,14 @@ export default function DestinationDetailPage({ adminMode }: DestinationDetailPa
   const location = useLocation();
   const isAdmin = Boolean(adminMode || location.pathname.startsWith("/admin/"));
   const { pageParams, openEnquiryModal, destinations, refreshDestinations, showToast, trips, tripInstances, reviews } = useApp();
-  const destId = slug || pageParams.destId || "chopta";
-  const dest = destinations.find((d) => d.id.toLowerCase() === destId.toLowerCase() || (d.slug && d.slug.toLowerCase() === destId.toLowerCase())) || destinations.find((d) => d.id === "chopta") || destinations[0];
+  const destId = slug || pageParams.destId || "";
+  const dest = destId
+    ? destinations.find(
+        (d) =>
+          d.id.toLowerCase() === destId.toLowerCase() ||
+          (d.slug && d.slug.toLowerCase() === destId.toLowerCase())
+      ) || null
+    : null;
   const destTrips = trips.filter((t) => {
     if (!isAdmin && (t.status === "draft" || t.status === "archived")) return false;
     const norm = (s?: string) => (s || "").trim().toLowerCase();
@@ -166,8 +172,30 @@ export default function DestinationDetailPage({ adminMode }: DestinationDetailPa
 
   if (!dest) {
     return (
-      <div className="min-h-screen flex items-center justify-center text-[#4a5568]">
-        Destination not found.
+      <div className="min-h-screen flex flex-col bg-[#fafaf7]">
+        <SEO title="Destination Not Found — Yatrivo" noindex={true} />
+        <main className="flex-1 flex items-center justify-center py-20 px-4 text-center">
+          <div className="max-w-md bg-white rounded-3xl border border-[#e2e8f0] p-8 sm:p-12 shadow-xs space-y-4">
+            <div className="w-16 h-16 rounded-2xl bg-[#f0f9f4] text-[#0f2922] flex items-center justify-center mx-auto text-2xl">
+              🏔️
+            </div>
+            <h1 className="text-2xl font-bold text-[#0f2922]" style={{ fontFamily: "var(--font-serif, serif)" }}>
+              Destination Not Found
+            </h1>
+            <p className="text-sm text-[#4a5568] leading-relaxed">
+              We couldn't find the Himalayan valley or destination you were looking for. It may have been renamed or moved.
+            </p>
+            <div className="pt-2">
+              <Link
+                to="/destinations"
+                className="inline-flex items-center gap-1.5 px-6 py-3 bg-[#0f2922] hover:bg-[#1a4a39] text-white text-xs sm:text-sm font-semibold rounded-full transition shadow-sm"
+              >
+                <span>← Browse All Destinations</span>
+              </Link>
+            </div>
+          </div>
+        </main>
+        <Footer />
       </div>
     );
   }

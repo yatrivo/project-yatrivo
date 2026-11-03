@@ -219,29 +219,51 @@ async function syncTripGalleryMedia(
 
   const finalUrls: string[] = [];
   const mediaItems: TripGalleryMediaItem[] = [];
-
-  const mediaIdList: string[] = [...galleryMediaIds];
+  const mediaIdList: string[] = [];
 
   for (let i = 0; i < galleryUrls.length; i++) {
-    const url = galleryUrls[i];
+    const url = galleryUrls[i]?.trim();
     if (!url) continue;
 
-    let mediaId: string | null = null;
-    const existing = await executor.query<{ id: string }>(
-      `SELECT id FROM media_assets WHERE external_url = $1 OR public_url = $1 LIMIT 1`,
-      [url]
-    );
+    let mediaId: string | null = galleryMediaIds[i] || null;
 
-    if (existing.rows.length > 0) {
-      mediaId = existing.rows[0].id;
-    } else {
-      const created = await executor.query<{ id: string }>(
-        `INSERT INTO media_assets (category, label, external_url, public_url)
-         VALUES ('trips', $1, $2, $2)
-         RETURNING id`,
-        [`${tripName} Gallery ${i + 1}`, url]
+    // 1. If explicit media ID is provided, verify it exists in media_assets
+    if (mediaId) {
+      const idCheck = await executor.query<{ id: string }>(
+        `SELECT id FROM media_assets WHERE id = $1 LIMIT 1`,
+        [mediaId]
       );
-      mediaId = created.rows[0].id;
+      if (idCheck.rows.length > 0) {
+        mediaId = idCheck.rows[0].id;
+      } else {
+        mediaId = null;
+      }
+    }
+
+    // 2. If not found by ID, look up by exact URL or base URL without query params
+    if (!mediaId) {
+      const cleanUrl = url.split("?")[0];
+      const existing = await executor.query<{ id: string }>(
+        `SELECT id FROM media_assets 
+         WHERE external_url = $1 
+            OR public_url = $1 
+            OR split_part(external_url, '?', 1) = $2
+            OR split_part(public_url, '?', 1) = $2
+         LIMIT 1`,
+        [url, cleanUrl]
+      );
+
+      if (existing.rows.length > 0) {
+        mediaId = existing.rows[0].id;
+      } else {
+        const created = await executor.query<{ id: string }>(
+          `INSERT INTO media_assets (category, label, external_url, public_url)
+           VALUES ('trips', $1, $2, $2)
+           RETURNING id`,
+          [`${tripName} Gallery ${i + 1}`, url]
+        );
+        mediaId = created.rows[0].id;
+      }
     }
 
     if (mediaId && !mediaIdList.includes(mediaId)) {

@@ -92,7 +92,7 @@ const GalleryGridTile = memo(function GalleryGridTile({
             handleClick();
           }
         }}
-        className="relative aspect-square overflow-hidden rounded-xl bg-[#edf2f7] active:scale-[0.98] transition cursor-pointer shadow-2xs group"
+        className="relative aspect-square min-h-[140px] overflow-hidden rounded-xl bg-[#edf2f7] active:scale-[0.98] transition cursor-pointer shadow-2xs group"
       >
         {/* Tiny blurred placeholder or shimmer */}
         {!isLoaded && !hasError && (
@@ -163,7 +163,7 @@ const GalleryGridTile = memo(function GalleryGridTile({
     >
       {/* Reserved aspect-ratio container prevents layout shift while loading */}
       <div
-        className="relative w-full overflow-hidden bg-[#f7f8f5]"
+        className="relative w-full min-h-[180px] overflow-hidden bg-[#f7f8f5]"
         style={{ aspectRatio: aspectRatioValue }}
       >
         {!isLoaded && !hasError && (
@@ -245,10 +245,17 @@ export default function GalleryPage() {
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
     const mql = window.matchMedia("(min-width: 640px)");
-    const handleChange = (e: MediaQueryListEvent) => setIsDesktopViewport(e.matches);
+    const handleChange = (e: MediaQueryListEvent | MediaQueryList) => {
+      setIsDesktopViewport("matches" in e ? e.matches : (e as any).matches);
+    };
     setIsDesktopViewport(mql.matches);
-    mql.addEventListener("change", handleChange);
-    return () => mql.removeEventListener("change", handleChange);
+    if (typeof mql.addEventListener === "function") {
+      mql.addEventListener("change", handleChange as (e: MediaQueryListEvent) => void);
+      return () => mql.removeEventListener("change", handleChange as (e: MediaQueryListEvent) => void);
+    } else if (typeof (mql as any).addListener === "function") {
+      (mql as any).addListener(handleChange);
+      return () => (mql as any).removeListener(handleChange);
+    }
   }, []);
 
   const loadGallery = useCallback(async () => {
@@ -422,33 +429,31 @@ export default function GalleryPage() {
           </div>
         ) : (
           <>
-            {!isDesktopViewport ? (
-              /* Mobile Phone Gallery Grid View (< sm): Pure Images, No Text, No Cards */
-              <div className="grid grid-cols-2 gap-2 sm:hidden">
-                {items.map((item, idx) => (
-                  <GalleryGridTile
-                    key={item.id}
-                    item={item}
-                    index={idx}
-                    mode="mobile-grid"
-                    onSelect={handleSelectTile}
-                  />
-                ))}
-              </div>
-            ) : (
-              /* Desktop Masonry Grid (sm and up) */
-              <div className="hidden sm:block sm:columns-2 lg:columns-3 xl:columns-4 gap-5 space-y-5">
-                {items.map((item, idx) => (
-                  <GalleryGridTile
-                    key={item.id}
-                    item={item}
-                    index={idx}
-                    mode="desktop-masonry"
-                    onSelect={handleSelectTile}
-                  />
-                ))}
-              </div>
-            )}
+            {/* Mobile Phone Gallery Grid View (< sm): Pure Images, No Text, No Cards */}
+            <div className="grid grid-cols-2 gap-2 sm:hidden">
+              {items.map((item, idx) => (
+                <GalleryGridTile
+                  key={`m-${item.id}`}
+                  item={item}
+                  index={idx}
+                  mode="mobile-grid"
+                  onSelect={handleSelectTile}
+                />
+              ))}
+            </div>
+
+            {/* Desktop Masonry Grid (sm and up) */}
+            <div className="hidden sm:block sm:columns-2 lg:columns-3 xl:columns-4 gap-5 space-y-5">
+              {items.map((item, idx) => (
+                <GalleryGridTile
+                  key={`d-${item.id}`}
+                  item={item}
+                  index={idx}
+                  mode="desktop-masonry"
+                  onSelect={handleSelectTile}
+                />
+              ))}
+            </div>
 
             {/* Infinite-scroll sentinel for cursor pagination */}
             {hasMore && (

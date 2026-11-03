@@ -1,4 +1,4 @@
-import { env, isWhatsAppProviderConfigured } from "../../config/env";
+import { env, isWhatsAppProviderConfigured, isWhatsAppOutboundEnabled } from "../../config/env";
 import { logger } from "../../config/logger";
 import { query } from "../../db/postgres";
 
@@ -32,8 +32,8 @@ export class WhatsAppService {
     let providerMessageId: string | undefined = undefined;
     let failureReason: string | undefined = undefined;
 
-    // 1. If external WhatsApp provider API is configured, dispatch HTTP request
-    if (isWhatsAppProviderConfigured && env.WHATSAPP_API_BASE_URL && env.WHATSAPP_API_TOKEN) {
+    // 1. If external WhatsApp provider API is configured and outbound messaging is explicitly enabled, dispatch HTTP request
+    if (isWhatsAppOutboundEnabled && env.WHATSAPP_API_BASE_URL && env.WHATSAPP_API_TOKEN) {
       try {
         const response = await fetch(env.WHATSAPP_API_BASE_URL, {
           method: "POST",

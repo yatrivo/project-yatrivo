@@ -1,4 +1,7 @@
 import 'dotenv/config';
+import { assertTestEnvironment } from './guards/production-safety-guard.mjs';
+
+assertTestEnvironment('Admin System Verification Tests');
 import pg from 'pg';
 import crypto from 'crypto';
 

@@ -642,10 +642,14 @@ export const reviewsRepository = {
       const reviewRequestId = reqRow.id;
       const reviewerName = reqRow.customer_name || input.reviewerName?.trim() || "Verified Traveller";
 
-      // Find destination ID
+      // Find destination ID (prioritizing primary destination)
       let destinationId: string | null = null;
       const destRes = await client.query<{ id: string }>(
-        `SELECT td.destination_id as id FROM trip_destinations td WHERE td.trip_id = $1 LIMIT 1`,
+        `SELECT td.destination_id as id 
+         FROM trip_destinations td 
+         WHERE td.trip_id = $1 
+         ORDER BY td.is_primary DESC, td.sort_order ASC 
+         LIMIT 1`,
         [tripId]
       );
       if (destRes.rows.length > 0) {

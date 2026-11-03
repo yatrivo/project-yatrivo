@@ -1,4 +1,7 @@
 import 'dotenv/config';
+import { assertTestEnvironment } from './guards/production-safety-guard.mjs';
+
+assertTestEnvironment('Gallery Optimization Tests');
 import { createRequire } from 'node:module';
 import { createApp } from '../backend/dist/app.js';
 import { query } from '../backend/dist/db/postgres.js';

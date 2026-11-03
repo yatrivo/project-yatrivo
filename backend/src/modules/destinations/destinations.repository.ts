@@ -40,6 +40,34 @@ export function toApiCategory(cat: DbDestinationCategory): DestinationCategory {
   return cat.replace(/_/g, "-") as DestinationCategory;
 }
 
+export function deriveCategoryFromTags(tags: string[] = []): DestinationCategory {
+  const normalized = tags.map((t) => t.toLowerCase().trim());
+  if (normalized.some((t) => t.includes("spiritual") || t.includes("pilgrimage") || t.includes("temple"))) {
+    return "spiritual";
+  }
+  if (
+    normalized.some(
+      (t) =>
+        t.includes("high-altitude") ||
+        t.includes("high altitude") ||
+        t.includes("snow") ||
+        t.includes("summit")
+    )
+  ) {
+    return "high-altitude";
+  }
+  if (normalized.some((t) => t.includes("weekend") || t.includes("getaway") || t.includes("retreat"))) {
+    return "weekend";
+  }
+  if (normalized.some((t) => t.includes("nature") || t.includes("wildlife") || t.includes("forest") || t.includes("lake"))) {
+    return "nature";
+  }
+  if (normalized.some((t) => t.includes("trek") || t.includes("adventure") || t.includes("climb"))) {
+    return "adventure";
+  }
+  return "weekend";
+}
+
 export function toDestinationDto(
   record: DestinationRecord,
   highlights: string[] = [],
@@ -59,7 +87,9 @@ export function toDestinationDto(
     name: record.name,
     tagline: record.tagline || "",
     description: record.description || "",
-    category: record.category ? toApiCategory(record.category) : ("other" as DestinationCategory),
+    category: record.category
+      ? toApiCategory(record.category)
+      : deriveCategoryFromTags(record.experience_tags || []),
     season: record.season_label || "",
     bestTime: record.best_time_label || "",
     elevation: record.elevation_label || undefined,
@@ -233,9 +263,14 @@ export const destinationsRepository = {
     }
 
     // Category filtering (fall back to experience tags matching if supplied)
-    if (filters.category && filters.category !== "All") {
-      conditions.push(`$${paramIndex++} = ANY(d.experience_tags)`);
-      params.push(filters.category.toLowerCase().replace(/-/g, " "));
+    if (filters.category && filters.category !== "All" && filters.category !== "all") {
+      const cat = filters.category.toLowerCase().replace(/-/g, " ");
+      conditions.push(`EXISTS (
+        SELECT 1 FROM unnest(d.experience_tags) tag 
+        WHERE LOWER(tag) LIKE '%' || $${paramIndex} || '%'
+      )`);
+      params.push(cat);
+      paramIndex++;
     }
 
     // Tag filtering

@@ -111,6 +111,14 @@ const GallerySlide = memo(function GallerySlide({
         </div>
       ) : (
         <div className="relative flex items-center justify-center max-w-full max-h-full">
+          {/* Subtle loading spinner when neither decoded viewer nor thumbnail is visible */}
+          {!showViewerLayer && !hasViewerError && ((!thumbUrl && !placeholderUrl) || hasThumbError) && (
+            <div className="w-56 h-56 sm:w-64 sm:h-64 rounded-2xl bg-[#0f2922]/40 border border-white/10 flex flex-col items-center justify-center p-6 text-center space-y-3">
+              <div className="w-8 h-8 rounded-full border-2 border-white/20 border-t-[#e8622a] animate-spin" />
+              <p className="text-white/70 text-xs font-medium">Loading high-resolution photo…</p>
+            </div>
+          )}
+
           {/* Layer 1: Immediate Thumbnail / Placeholder while viewer resolution decodes */}
           {!showViewerLayer && (thumbUrl || placeholderUrl) && !hasThumbError && (
             <img

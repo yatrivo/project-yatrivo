@@ -150,13 +150,15 @@ export default function TripDetailPage({ adminMode }: TripDetailPageProps) {
     }
   };
 
-  const currentSlug = slug || pageParams.tripId || "chopta-trek";
-  const initialTrip = trips.find(
-    (t) => t.id.toLowerCase() === currentSlug.toLowerCase() || (t.slug && t.slug.toLowerCase() === currentSlug.toLowerCase())
-  ) || trips[0];
+  const currentSlug = slug || pageParams.tripId || "";
+  const initialTrip = currentSlug
+    ? trips.find(
+        (t) => t.id.toLowerCase() === currentSlug.toLowerCase() || (t.slug && t.slug.toLowerCase() === currentSlug.toLowerCase())
+      ) || null
+    : null;
 
   const [trip, setTrip] = useState<Trip | null>(initialTrip || null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(Boolean(currentSlug));
   const [policyRules, setPolicyRules] = useState<CancellationRule[]>([
     { days: "30+ days before departure", refund: "100%", note: "Full refund (less nominal processing fee)" },
     { days: "15–29 days before departure", refund: "50%", note: "50% refund or 100% trip credit voucher" },
@@ -171,12 +173,17 @@ export default function TripDetailPage({ adminMode }: TripDetailPageProps) {
 
   // Fetch full trip from API to ensure fresh multidestination and departure data
   const refreshTripData = async () => {
+    if (!currentSlug) {
+      setLoading(false);
+      return;
+    }
     try {
       setLoading(true);
       const data = await tripsApi.getOne(currentSlug);
       if (data) setTrip(data);
     } catch {
       if (initialTrip) setTrip(initialTrip);
+      else setTrip(null);
     } finally {
       setLoading(false);
     }
@@ -461,6 +468,46 @@ export default function TripDetailPage({ adminMode }: TripDetailPageProps) {
       [i]: !(prev[i] ?? (i === 0))
     }));
   };
+
+  // Loading state when resolving unknown trip package
+  if (loading && !activeTrip) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#fafaf7]">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-[#0f2922]" />
+      </div>
+    );
+  }
+
+  // Not found fallback when trip cannot be resolved from fixtures or API
+  if (!activeTrip) {
+    return (
+      <div className="min-h-screen flex flex-col bg-[#fafaf7]">
+        <SEO title="Trip Not Found — Yatrivo" noindex={true} />
+        <main className="flex-1 flex items-center justify-center py-20 px-4 text-center">
+          <div className="max-w-md bg-white rounded-3xl border border-[#e2e8f0] p-8 sm:p-12 shadow-xs space-y-4">
+            <div className="w-16 h-16 rounded-2xl bg-[#f0f9f4] text-[#0f2922] flex items-center justify-center mx-auto text-2xl">
+              🏕️
+            </div>
+            <h1 className="text-2xl font-bold text-[#0f2922]" style={{ fontFamily: "var(--font-serif, serif)" }}>
+              Trip Not Found
+            </h1>
+            <p className="text-sm text-[#4a5568] leading-relaxed">
+              We couldn't find the Himalayan journey or expedition package you were looking for. It may have concluded or been updated.
+            </p>
+            <div className="pt-2">
+              <Link
+                to="/trips"
+                className="inline-flex items-center gap-1.5 px-6 py-3 bg-[#0f2922] hover:bg-[#1a4a39] text-white text-xs sm:text-sm font-semibold rounded-full transition shadow-sm"
+              >
+                <span>← Browse All Upcoming Trips</span>
+              </Link>
+            </div>
+          </div>
+        </main>
+        <Footer />
+      </div>
+    );
+  }
 
   // Restrict direct visitor access to draft and archived packages
   if (!isAdmin && (activeTrip?.status === "draft" || activeTrip?.status === "archived")) {

@@ -1,4 +1,7 @@
 import 'dotenv/config';
+import { assertTestEnvironment } from './guards/production-safety-guard.mjs';
+
+assertTestEnvironment('Media Upload Flow Tests');
 import { createApp } from '../backend/dist/app.js';
 import { closeDatabase, query } from '../backend/dist/db/postgres.js';
 
