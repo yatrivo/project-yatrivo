@@ -131,6 +131,36 @@ export function canPopToTarget(to: string): { canPop: boolean; targetHash: strin
   return { canPop: true, targetHash };
 }
 
+const ENQUIRY_MODAL_HISTORY_KEY = "__yatrivoEnquiryModal";
+const ENQUIRY_MODAL_RUNTIME_ID =
+  typeof window !== "undefined"
+    ? `${Date.now()}-${Math.random().toString(36).slice(2)}`
+    : "";
+
+export function hasEnquiryModalHistory(): boolean {
+  if (typeof window === "undefined") return false;
+  return window.history.state?.[ENQUIRY_MODAL_HISTORY_KEY] === ENQUIRY_MODAL_RUNTIME_ID;
+}
+
+export function pushEnquiryModalHistory(): void {
+  if (typeof window === "undefined" || hasEnquiryModalHistory()) return;
+  const baseState =
+    window.history.state && typeof window.history.state === "object"
+      ? window.history.state
+      : {};
+  window.history.pushState(
+    { ...baseState, [ENQUIRY_MODAL_HISTORY_KEY]: ENQUIRY_MODAL_RUNTIME_ID },
+    "",
+    window.location.href
+  );
+}
+
+export function popEnquiryModalHistory(): void {
+  if (hasEnquiryModalHistory()) {
+    window.history.back();
+  }
+}
+
 /**
  * Hook returning a navigation function for Back-to-section buttons.
  * - If the user arrived from the designated parent route in this session (`idx - 1`),

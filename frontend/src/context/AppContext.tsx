@@ -1,5 +1,6 @@
-import { createContext, useContext, useState, useEffect, useCallback, type ReactNode, type Dispatch, type SetStateAction } from "react";
+import { createContext, useContext, useState, useEffect, useCallback, useRef, type ReactNode, type Dispatch, type SetStateAction } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
+import { pushEnquiryModalHistory, popEnquiryModalHistory } from "@/utils/backNavigation";
 import { authApi, tokenStorage, type AdminUser } from "@/api/auth";
 import { destinationsApi } from "@/api/destinations";
 import { tripsApi } from "@/api/trips";
@@ -408,7 +409,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setBookings((prev) => [b, ...prev]);
   }, []);
 
+  const enquiryModalOpenRef = useRef(enquiryModalOpen);
+  enquiryModalOpenRef.current = enquiryModalOpen;
+
   const openEnquiryModal = useCallback((tripId: string, departureId?: string) => {
+    if (!enquiryModalOpenRef.current) {
+      pushEnquiryModalHistory();
+    }
     setEnquiryTripId(tripId);
     setEnquiryDepartureId(departureId);
     setEnquiryModalOpen(true);
@@ -417,6 +424,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const closeEnquiryModal = useCallback(() => {
     setEnquiryModalOpen(false);
     setEnquiryDepartureId(undefined);
+    popEnquiryModalHistory();
   }, []);
 
   const showToast = useCallback((message: string, type: Toast["type"] = "success") => {

@@ -1,8 +1,9 @@
 // @refresh reset
-import { useState, useEffect, useLayoutEffect, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
 import { useApp, type Enquiry } from "@/context/AppContext";
 import { enquiriesApi } from "@/api/enquiries";
 import { YATRIVO_CONTACT } from "@/constants/contact";
+import { hasEnquiryModalHistory, popEnquiryModalHistory } from "@/utils/backNavigation";
 
 export default function EnquiryModal() {
   const { enquiryModalOpen } = useApp();
@@ -187,10 +188,14 @@ function EnquiryModalContent() {
   };
 
   // Smoothly slide down first (zero React re-renders during animation), then close in AppContext
-  const handleClose = () => {
+  const closeSheet = useCallback((fromPopState = false) => {
     if (isClosingRef.current) return;
     isClosingRef.current = true;
     touchStartYRef.current = null;
+
+    if (!fromPopState) {
+      popEnquiryModalHistory();
+    }
 
     const sheet = sheetRef.current;
     const backdrop = backdropRef.current;
@@ -206,7 +211,26 @@ function EnquiryModalContent() {
     closeTimerRef.current = setTimeout(() => {
       closeEnquiryModal();
     }, 260);
-  };
+  }, [closeEnquiryModal]);
+
+  const handleClose = useCallback(() => {
+    closeSheet(false);
+  }, [closeSheet]);
+
+  // Close the sheet instead of navigating the underlying page when the user presses browser/phone Back
+  useEffect(() => {
+    const handlePopState = () => {
+      if (isClosingRef.current) return;
+      if (!hasEnquiryModalHistory()) {
+        closeSheet(true);
+      }
+    };
+
+    window.addEventListener("popstate", handlePopState);
+    return () => {
+      window.removeEventListener("popstate", handlePopState);
+    };
+  }, [closeSheet]);
 
   // Swipe-down to close handlers (attached ONLY to Header and Backdrop above form)
   const handleSwipeStart = (e: React.TouchEvent) => {
