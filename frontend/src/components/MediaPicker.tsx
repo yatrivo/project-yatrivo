@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { mediaApi, type MediaAsset } from "@/api/media";
 import { useApp } from "@/context/AppContext";
+import { ACCEPTED_IMAGE_INPUT, validateImageFileForUpload } from "@/utils/imageUpload";
 
 export interface MediaContext {
   destinationId?: string | null;
@@ -56,6 +57,7 @@ export default function MediaPicker({
   const [urlInput, setUrlInput] = useState("");
   const [isUploadingDirect, setIsUploadingDirect] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const [uploadWarning, setUploadWarning] = useState<string | null>(null);
 
   // Hidden native file input for direct 1-click upload
   const directFileInputRef = useRef<HTMLInputElement>(null);
@@ -122,6 +124,13 @@ export default function MediaPicker({
   // Handle direct file upload (zero questions / zero technical filters asked from user)
   const uploadFileDirectly = async (file: File) => {
     if (!file) return;
+    setUploadWarning(null);
+    const validationWarning = validateImageFileForUpload(file);
+    if (validationWarning) {
+      setUploadWarning(validationWarning);
+      showToast(validationWarning, "error");
+      return;
+    }
     setIsUploadingDirect(true);
     try {
       const asset = await mediaApi.upload(file, {
@@ -133,6 +142,7 @@ export default function MediaPicker({
       });
 
       onChange(asset.url, asset.id);
+      setUploadWarning(null);
       showToast(
         effectiveDestName
           ? `Image uploaded to ${effectiveDestName} and selected.`
@@ -142,6 +152,7 @@ export default function MediaPicker({
       if (modalOpen) setModalOpen(false);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to upload image";
+      setUploadWarning(msg);
       showToast(msg, "error");
     } finally {
       setIsUploadingDirect(false);
@@ -217,7 +228,7 @@ export default function MediaPicker({
       <input
         ref={directFileInputRef}
         type="file"
-        accept="image/jpeg,image/png,image/webp,image/gif"
+        accept={ACCEPTED_IMAGE_INPUT}
         onChange={handleNativeFileChange}
         className="sr-only"
         disabled={disabled || isUploadingDirect}
@@ -225,6 +236,19 @@ export default function MediaPicker({
 
       {/* Main Preview & Action Area */}
       <div className="bg-white rounded-xl border border-[#e2e8f0] p-3 shadow-2xs hover:border-[#cbd5e1] transition">
+        {uploadWarning && (
+          <div className="mb-2.5 bg-red-50 border border-red-200 rounded-lg px-3 py-2 text-xs text-red-700 flex items-start justify-between gap-2">
+            <span>{uploadWarning}</span>
+            <button
+              type="button"
+              onClick={() => setUploadWarning(null)}
+              className="text-red-500 hover:text-red-700 font-bold shrink-0 cursor-pointer"
+              aria-label="Dismiss warning"
+            >
+              ✕
+            </button>
+          </div>
+        )}
         {value ? (
           /* State 1: Image Selected */
           <div className="space-y-2.5">
@@ -393,8 +417,8 @@ export default function MediaPicker({
                   </p>
                   <p className="text-[11px] text-[#718096] mt-0.5">
                     {effectiveDestName
-                      ? `Automatically saves to ${effectiveDestName} folder`
-                      : "PNG, JPG, or WEBP up to 10MB"}
+                      ? `Automatically saves to ${effectiveDestName} folder (JPG, PNG, WebP, HEIC/HEVC up to 10MB)`
+                      : "JPG, PNG, WebP, GIF, AVIF, HEIC/HEVC, or TIFF up to 10MB"}
                   </p>
                 </>
               )}
@@ -538,7 +562,7 @@ export default function MediaPicker({
                   <input
                     ref={modalFileInputRef}
                     type="file"
-                    accept="image/jpeg,image/png,image/webp,image/gif"
+                    accept={ACCEPTED_IMAGE_INPUT}
                     onChange={handleNativeFileChange}
                     className="sr-only"
                     disabled={isUploadingDirect}
@@ -558,6 +582,19 @@ export default function MediaPicker({
 
               {/* Filter Row: Search & Destination & Type (For Browsing Only) */}
               <div className="p-4 bg-[#f7f8f5] border-b border-[#e2e8f0] space-y-3 shrink-0">
+                {uploadWarning && (
+                  <div className="bg-red-50 border border-red-200 rounded-lg px-3 py-2 text-xs text-red-700 flex items-start justify-between gap-2">
+                    <span>{uploadWarning}</span>
+                    <button
+                      type="button"
+                      onClick={() => setUploadWarning(null)}
+                      className="text-red-500 hover:text-red-700 font-bold shrink-0 cursor-pointer"
+                      aria-label="Dismiss warning"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                )}
                 <div className="flex flex-col sm:flex-row gap-2.5">
                   {/* Search */}
                   <div className="relative flex-1">

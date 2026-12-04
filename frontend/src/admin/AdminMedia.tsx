@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { mediaApi, type MediaAsset, type MediaReferenceInfo } from "@/api/media";
 import { galleryApi } from "@/api/gallery";
 import { useApp } from "@/context/AppContext";
+import { ACCEPTED_IMAGE_INPUT, validateImageBatchForUpload } from "@/utils/imageUpload";
 
 const CATEGORY_TABS: { id: string; label: string }[] = [
   { id: "all", label: "All Media" },
@@ -48,6 +49,7 @@ function SimpleUploadModal({ onClose, onUploaded, initialDestinationId, defaultI
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<{ completed: number; total: number } | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [uploadWarnings, setUploadWarnings] = useState<string[]>([]);
   const [showInGallery, setShowInGallery] = useState(defaultInGallery);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -55,7 +57,12 @@ function SimpleUploadModal({ onClose, onUploaded, initialDestinationId, defaultI
   const [url, setUrl] = useState("");
 
   const addFiles = (newFiles: FileList | File[]) => {
-    const valid = Array.from(newFiles).filter((f) => f.type.startsWith("image/"));
+    setUploadWarnings([]);
+    const { validFiles: valid, warnings } = validateImageBatchForUpload(newFiles);
+    if (warnings.length > 0) {
+      setUploadWarnings(warnings);
+      showToast(warnings.join(" "), "error");
+    }
     if (valid.length === 0) return;
     setFiles((prev) => [...prev, ...valid]);
     const newPreviews = valid.map((f) => URL.createObjectURL(f));
@@ -96,12 +103,14 @@ function SimpleUploadModal({ onClose, onUploaded, initialDestinationId, defaultI
       e.stopPropagation();
     }
     if (files.length === 0) return;
+    setUploadWarnings([]);
     setIsUploading(true);
     setUploadProgress({ completed: 0, total: files.length });
 
     try {
       const destObj = destinations.find((d) => d.id === selectedDestId);
       const category = destObj ? "destinations" : "general";
+      const serverErrors: string[] = [];
 
       const uploadedAssets = await mediaApi.uploadBatch(
         files,
@@ -115,14 +124,28 @@ function SimpleUploadModal({ onClose, onUploaded, initialDestinationId, defaultI
         },
         (completed, total) => {
           setUploadProgress({ completed, total });
+        },
+        (errs) => {
+          for (const err of errs) {
+            serverErrors.push(err.message);
+          }
         }
       );
 
-      showToast(`Uploaded ${uploadedAssets.length} image${uploadedAssets.length > 1 ? "s" : ""} to storage successfully.`, "success");
-      onUploaded(uploadedAssets);
-      onClose();
+      if (uploadedAssets.length > 0) {
+        showToast(`Uploaded ${uploadedAssets.length} image${uploadedAssets.length > 1 ? "s" : ""} to storage successfully.`, "success");
+        onUploaded(uploadedAssets);
+      }
+
+      if (serverErrors.length > 0) {
+        setUploadWarnings(serverErrors);
+        showToast(serverErrors.join(" "), "error");
+      } else {
+        onClose();
+      }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to upload file";
+      setUploadWarnings([msg]);
       showToast(msg, "error");
     } finally {
       setIsUploading(false);
@@ -242,6 +265,23 @@ function SimpleUploadModal({ onClose, onUploaded, initialDestinationId, defaultI
 
           {tab === "file" ? (
             <div className="space-y-3">
+              {uploadWarnings.length > 0 && (
+                <div className="bg-red-50 border border-red-200 rounded-lg px-3 py-2 text-xs text-red-700 flex items-start justify-between gap-2">
+                  <ul className="list-disc list-inside space-y-0.5">
+                    {uploadWarnings.map((w, i) => (
+                      <li key={i}>{w}</li>
+                    ))}
+                  </ul>
+                  <button
+                    type="button"
+                    onClick={() => setUploadWarnings([])}
+                    className="text-red-500 hover:text-red-700 font-bold shrink-0 cursor-pointer"
+                    aria-label="Dismiss warnings"
+                  >
+                    ✕
+                  </button>
+                </div>
+              )}
               <label className="block text-xs uppercase tracking-wider font-semibold text-[#0f2922]">
                 Image Files <span className="text-red-500">*</span>
               </label>
@@ -249,7 +289,7 @@ function SimpleUploadModal({ onClose, onUploaded, initialDestinationId, defaultI
                 ref={fileInputRef}
                 type="file"
                 multiple
-                accept="image/png,image/jpeg,image/webp,image/gif"
+                accept={ACCEPTED_IMAGE_INPUT}
                 onChange={handleFileChange}
                 className="hidden"
               />
@@ -329,7 +369,7 @@ function SimpleUploadModal({ onClose, onUploaded, initialDestinationId, defaultI
                   </svg>
                 </div>
                 <p className="text-xs font-semibold text-[#0f2922]">Click or drop multiple images here</p>
-                <p className="text-[10px] text-[#718096] mt-0.5">Select multiple PNG, JPG, or WEBP up to 10MB each</p>
+                <p className="text-[10px] text-[#718096] mt-0.5">JPG, PNG, WebP, GIF, AVIF, HEIC/HEVC, or TIFF up to 10MB each</p>
               </div>
             </div>
           ) : (
@@ -477,6 +517,7 @@ function AddToGalleryModal({ onClose, onAdded }: AddToGalleryModalProps) {
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<{ completed: number; total: number } | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [uploadWarnings, setUploadWarnings] = useState<string[]>([]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -549,9 +590,13 @@ function AddToGalleryModal({ onClose, onAdded }: AddToGalleryModalProps) {
   };
 
   const addUploadFiles = (newFiles: FileList | File[]) => {
-    const valid = Array.from(newFiles).filter((f) => f.type.startsWith("image/"));
+    setUploadWarnings([]);
+    const { validFiles: valid, warnings } = validateImageBatchForUpload(newFiles);
+    if (warnings.length > 0) {
+      setUploadWarnings(warnings);
+      showToast(warnings.join(" "), "error");
+    }
     if (valid.length === 0) {
-      showToast("Please select valid image files (PNG, JPG, WebP)", "error");
       return;
     }
     setUploadFiles((prev) => [...prev, ...valid]);
@@ -582,6 +627,7 @@ function AddToGalleryModal({ onClose, onAdded }: AddToGalleryModalProps) {
 
   const handleUploadSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setUploadWarnings([]);
     setIsUploading(true);
     try {
       const destObj = destinations.find((d) => d.id === selectedDestId);
@@ -593,7 +639,8 @@ function AddToGalleryModal({ onClose, onAdded }: AddToGalleryModalProps) {
         }
 
         setUploadProgress({ completed: 0, total: uploadFiles.length });
-        await mediaApi.uploadBatch(
+        const serverErrors: string[] = [];
+        const uploadedAssets = await mediaApi.uploadBatch(
           uploadFiles,
           {
             category: destObj ? "destinations" : "general",
@@ -605,9 +652,25 @@ function AddToGalleryModal({ onClose, onAdded }: AddToGalleryModalProps) {
           },
           (completed, total) => {
             setUploadProgress({ completed, total });
+          },
+          (errs) => {
+            for (const err of errs) {
+              serverErrors.push(err.message);
+            }
           }
         );
-        showToast(`Uploaded ${uploadFiles.length} image${uploadFiles.length > 1 ? "s" : ""} directly to Public Gallery!`, "success");
+
+        if (uploadedAssets.length > 0) {
+          showToast(`Uploaded ${uploadedAssets.length} image${uploadedAssets.length > 1 ? "s" : ""} directly to Public Gallery!`, "success");
+          onAdded();
+        }
+        if (serverErrors.length > 0) {
+          setUploadWarnings(serverErrors);
+          showToast(serverErrors.join(" "), "error");
+          setIsUploading(false);
+          setUploadProgress(null);
+          return;
+        }
       } else {
         if (!externalUrl.trim()) {
           showToast("Please enter an image URL", "error");
@@ -622,11 +685,12 @@ function AddToGalleryModal({ onClose, onAdded }: AddToGalleryModalProps) {
           showInGallery: true
         });
         showToast("New image registered and added to Public Gallery!", "success");
+        onAdded();
       }
-      onAdded();
       onClose();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to upload image";
+      setUploadWarnings([msg]);
       showToast(msg, "error");
     } finally {
       setIsUploading(false);
@@ -882,6 +946,23 @@ function AddToGalleryModal({ onClose, onAdded }: AddToGalleryModalProps) {
 
             {uploadType === "file" ? (
               <div className="space-y-3">
+                {uploadWarnings.length > 0 && (
+                  <div className="bg-red-50 border border-red-200 rounded-lg px-3 py-2 text-xs text-red-700 flex items-start justify-between gap-2">
+                    <ul className="list-disc list-inside space-y-0.5">
+                      {uploadWarnings.map((w, i) => (
+                        <li key={i}>{w}</li>
+                      ))}
+                    </ul>
+                    <button
+                      type="button"
+                      onClick={() => setUploadWarnings([])}
+                      className="text-red-500 hover:text-red-700 font-bold shrink-0 cursor-pointer"
+                      aria-label="Dismiss warnings"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                )}
                 <label className="block text-xs uppercase tracking-wider font-semibold text-[#0f2922]">
                   Image Files <span className="text-red-500">*</span>
                 </label>
@@ -889,7 +970,7 @@ function AddToGalleryModal({ onClose, onAdded }: AddToGalleryModalProps) {
                   ref={fileInputRef}
                   type="file"
                   multiple
-                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  accept={ACCEPTED_IMAGE_INPUT}
                   onChange={(e) => {
                     if (e.target.files && e.target.files.length > 0) {
                       addUploadFiles(e.target.files);
@@ -974,7 +1055,7 @@ function AddToGalleryModal({ onClose, onAdded }: AddToGalleryModalProps) {
                     </svg>
                   </div>
                   <p className="text-xs font-semibold text-[#0f2922]">Click or drop multiple images here</p>
-                  <p className="text-[10px] text-[#718096] mt-0.5">Select multiple PNG, JPG, WebP up to 10MB each</p>
+                  <p className="text-[10px] text-[#718096] mt-0.5">JPG, PNG, WebP, GIF, AVIF, HEIC/HEVC, or TIFF up to 10MB each</p>
                 </div>
               </div>
             ) : (

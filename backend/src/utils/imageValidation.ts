@@ -1,4 +1,6 @@
+import path from "node:path";
 import sharp from "sharp";
+import libheif from "libheif-js/wasm-bundle";
 import { AppError } from "../errors/AppError";
 import { logger } from "../config/logger";
 
@@ -11,44 +13,204 @@ export const ALLOWED_RASTER_MIME_TYPES = new Set([
   "image/x-png",
   "image/webp",
   "image/gif",
-  "image/avif"
+  "image/avif",
+  "image/heic",
+  "image/heif",
+  "image/heic-sequence",
+  "image/heif-sequence",
+  "image/tiff",
+  "image/x-tiff"
 ]);
+
+export const SUPPORTED_IMAGE_FORMATS_LABEL = "JPEG, PNG, WebP, GIF, AVIF, HEIC/HEVC, or TIFF";
 
 export const MAX_IMAGE_DIMENSION = 12000;
 const MAX_INPUT_PIXELS = MAX_IMAGE_DIMENSION * MAX_IMAGE_DIMENSION;
-
-const MIME_TO_SHARP_FORMAT: Record<string, string> = {
-  "image/jpeg": "jpeg",
-  "image/jpg": "jpeg",
-  "image/pjpeg": "jpeg",
-  "image/jfif": "jpeg",
-  "image/png": "png",
-  "image/x-png": "png",
-  "image/webp": "webp",
-  "image/gif": "gif",
-  "image/avif": "heif"
-};
 
 const FORMAT_TO_CANONICAL_MIME: Record<string, string> = {
   jpeg: "image/jpeg",
   png: "image/png",
   webp: "image/webp",
   gif: "image/gif",
-  heif: "image/avif"
+  heif: "image/avif",
+  tiff: "image/jpeg"
 };
 
-function isHeicBuffer(buffer: Buffer): boolean {
-  if (buffer.length < 12) return false;
+const FORMAT_TO_EXTENSION: Record<string, string> = {
+  jpeg: ".jpg",
+  png: ".png",
+  webp: ".webp",
+  gif: ".gif"
+};
+
+const HEIC_FTYP_BRANDS = new Set([
+  "heic",
+  "heix",
+  "hevc",
+  "hevx",
+  "heim",
+  "heis",
+  "hevm",
+  "hevs",
+  "mif1",
+  "msf1",
+  "miaf"
+]);
+
+const AVIF_FTYP_BRANDS = new Set(["avif", "avis"]);
+
+function readFtypBrand(buffer: Buffer): string | null {
+  if (buffer.length < 12) return null;
   const ftyp = buffer.toString("ascii", 4, 8);
-  if (ftyp !== "ftyp") return false;
-  const brand = buffer.toString("ascii", 8, 12).toLowerCase();
-  return (
-    brand === "heic" ||
-    brand === "heix" ||
-    brand === "hevc" ||
-    brand === "mif1" ||
-    brand === "msf1"
-  );
+  if (ftyp !== "ftyp") return null;
+  return buffer.toString("ascii", 8, 12).toLowerCase();
+}
+
+function isHeicBuffer(buffer: Buffer): boolean {
+  const brand = readFtypBrand(buffer);
+  return Boolean(brand && HEIC_FTYP_BRANDS.has(brand));
+}
+
+function isAvifBuffer(buffer: Buffer): boolean {
+  const brand = readFtypBrand(buffer);
+  return Boolean(brand && AVIF_FTYP_BRANDS.has(brand));
+}
+
+export function normalizeImageFilename(originalFilename: string, format: string): string {
+  const targetExt = FORMAT_TO_EXTENSION[format.toLowerCase()];
+  if (!targetExt) return originalFilename;
+  const parsed = path.parse(originalFilename || "image");
+  const currentExt = parsed.ext.toLowerCase();
+  if (
+    currentExt === targetExt ||
+    (targetExt === ".jpg" && (currentExt === ".jpeg" || currentExt === ".jfif"))
+  ) {
+    return originalFilename;
+  }
+  return `${parsed.name || "image"}${targetExt}`;
+}
+
+async function decodeHeicToRaster(buffer: Buffer): Promise<{
+  buffer: Buffer;
+  mimeType: string;
+  format: "jpeg" | "png";
+  width: number;
+  height: number;
+}> {
+  if (libheif.ready) {
+    await libheif.ready;
+  }
+
+  const decoder = new libheif.HeifDecoder();
+  let images: ReturnType<typeof decoder.decode> = [];
+
+  try {
+    images = decoder.decode(buffer);
+    if (!images || images.length === 0) {
+      throw new AppError(
+        400,
+        "INVALID_FILE_CONTENT",
+        "Could not decode HEIC/HEIF/HEVC image. The file may be corrupted; please try converting it to JPG or PNG."
+      );
+    }
+
+    const primaryImage = images.find((img) => img.is_primary?.()) || images[0];
+    const width = primaryImage.get_width();
+    const height = primaryImage.get_height();
+
+    if (!width || !height || width <= 0 || height <= 0) {
+      throw new AppError(
+        400,
+        "INVALID_IMAGE_DIMENSIONS",
+        "Uploaded HEIC/HEVC image has invalid or zero dimensions"
+      );
+    }
+
+    if (width > MAX_IMAGE_DIMENSION || height > MAX_IMAGE_DIMENSION || width * height > MAX_INPUT_PIXELS) {
+      throw new AppError(
+        400,
+        "IMAGE_DIMENSIONS_TOO_LARGE",
+        `Image dimensions (${width}x${height}) exceed maximum allowed limit of ${MAX_IMAGE_DIMENSION}px`
+      );
+    }
+
+    const displayData = await new Promise<{ data: Uint8ClampedArray; width: number; height: number }>(
+      (resolve, reject) => {
+        primaryImage.display(
+          { data: new Uint8ClampedArray(width * height * 4), width, height },
+          (result) => {
+            if (!result) {
+              reject(new Error("HEIF display decoding failed"));
+              return;
+            }
+            resolve(result);
+          }
+        );
+      }
+    );
+
+    const hasAlpha = Boolean(primaryImage.has_alpha_channel?.());
+    const rawBuffer = Buffer.from(
+      displayData.data.buffer,
+      displayData.data.byteOffset,
+      displayData.data.byteLength
+    );
+
+    const sharpRaw = sharp(rawBuffer, {
+      raw: {
+        width: displayData.width,
+        height: displayData.height,
+        channels: 4
+      }
+    });
+
+    if (hasAlpha) {
+      const { data, info } = await sharpRaw
+        .png({ compressionLevel: 8 })
+        .toBuffer({ resolveWithObject: true });
+      return {
+        buffer: data,
+        mimeType: "image/png",
+        format: "png",
+        width: info.width,
+        height: info.height
+      };
+    }
+
+    const { data, info } = await sharpRaw
+      .jpeg({ quality: 90, mozjpeg: true })
+      .toBuffer({ resolveWithObject: true });
+    return {
+      buffer: data,
+      mimeType: "image/jpeg",
+      format: "jpeg",
+      width: info.width,
+      height: info.height
+    };
+  } catch (err) {
+    if (err instanceof AppError) {
+      throw err;
+    }
+    logger.warn({ err }, "Failed to decode HEIC/HEIF/HEVC image");
+    throw new AppError(
+      400,
+      "INVALID_FILE_CONTENT",
+      "Could not decode HEIC/HEIF/HEVC image. The file may be corrupted or use an unsupported codec; please try converting it to JPG or PNG."
+    );
+  } finally {
+    for (const img of images) {
+      try {
+        img.free();
+      } catch {
+        // Ignore WASM cleanup error
+      }
+    }
+    try {
+      decoder.decoder?.delete();
+    } catch {
+      // Ignore WASM cleanup error
+    }
+  }
 }
 
 export interface GeneratedVariantBuffer {
@@ -212,21 +374,30 @@ export async function validateAndProcessImage(
     throw new AppError(
       400,
       "INVALID_FILE_TYPE",
-      "SVG uploads are not permitted. Please upload a standard raster image (JPEG, PNG, WebP, or AVIF)."
+      `SVG uploads are not permitted. Please upload a standard raster image (${SUPPORTED_IMAGE_FORMATS_LABEL}).`
     );
   }
 
-  // 2. Check for Apple HEIC/HEIF (cannot be decoded directly without libheif patent codecs)
-  if (
-    normalizedMime.includes("heic") ||
-    normalizedMime.includes("heif") ||
-    isHeicBuffer(buffer)
-  ) {
-    throw new AppError(
-      400,
-      "UNSUPPORTED_IMAGE_FORMAT",
-      "Apple HEIC/HEIF photos are not directly supported by the server. Please export or convert your photo to JPEG, PNG, or WebP before uploading."
-    );
+  // 2. Decode Apple HEIC/HEIF/HEVC photos via libheif-js WASM and convert to JPEG/PNG
+  const isHeicInput =
+    isHeicBuffer(buffer) ||
+    ((normalizedMime.includes("heic") || normalizedMime.includes("heif")) && !isAvifBuffer(buffer));
+
+  if (isHeicInput) {
+    const converted = await decodeHeicToRaster(buffer);
+    const shouldGenerateVariants = options?.generateVariants !== false;
+    const variants = shouldGenerateVariants
+      ? await generateImageVariants(converted.buffer)
+      : undefined;
+
+    return {
+      buffer: converted.buffer,
+      mimeType: converted.mimeType,
+      width: converted.width,
+      height: converted.height,
+      format: converted.format,
+      variants
+    };
   }
 
   // 3. Decode image buffer to inspect actual format and dimensions using Sharp
@@ -237,7 +408,7 @@ export async function validateAndProcessImage(
     throw new AppError(
       400,
       "INVALID_FILE_CONTENT",
-      "Uploaded file is corrupted, exceeds maximum pixel limits, or is not a valid image format"
+      `Uploaded file is corrupted, exceeds maximum pixel limits (${MAX_IMAGE_DIMENSION}px), or is not a supported image format (${SUPPORTED_IMAGE_FORMATS_LABEL}).`
     );
   }
 
@@ -249,13 +420,14 @@ export async function validateAndProcessImage(
       detectedFormat === "png" ||
       detectedFormat === "webp" ||
       detectedFormat === "gif" ||
-      detectedFormat === "heif");
+      detectedFormat === "heif" ||
+      detectedFormat === "tiff");
 
   if (!isAllowedFormat) {
     throw new AppError(
       400,
       "INVALID_FILE_TYPE",
-      `Unsupported image format "${detectedFormat || "unknown"}". Allowed formats: JPEG, PNG, WebP, AVIF, GIF.`
+      `Unsupported image format "${detectedFormat || "unknown"}". Allowed formats: ${SUPPORTED_IMAGE_FORMATS_LABEL}.`
     );
   }
 
@@ -282,29 +454,44 @@ export async function validateAndProcessImage(
   let effectiveHeight = isRotated90 ? metadata.width : metadata.height;
 
   // 6. Re-encode / sanitize image where applicable
-  // If AVIF (detected as heif), re-encode to WebP so it is universally viewable across all devices
+  // If AVIF (detected as heif), re-encode to WebP; if TIFF, re-encode to PNG (with alpha) or JPEG
   let processedBuffer = buffer;
-  let canonicalFormat = detectedFormat === "heif" ? "webp" : detectedFormat;
+  let canonicalFormat =
+    detectedFormat === "heif"
+      ? "webp"
+      : detectedFormat === "tiff"
+      ? metadata.hasAlpha
+        ? "png"
+        : "jpeg"
+      : detectedFormat;
   let canonicalMime =
     detectedFormat === "heif"
       ? "image/webp"
+      : detectedFormat === "tiff"
+      ? metadata.hasAlpha
+        ? "image/png"
+        : "image/jpeg"
       : FORMAT_TO_CANONICAL_MIME[detectedFormat] || normalizedMime || "image/jpeg";
 
   try {
-    if (detectedFormat === "jpeg") {
+    if (detectedFormat === "jpeg" || (detectedFormat === "tiff" && !metadata.hasAlpha)) {
       const { data, info } = await sharp(buffer, { limitInputPixels: MAX_INPUT_PIXELS })
         .rotate()
         .jpeg({ quality: 90, mozjpeg: true })
         .toBuffer({ resolveWithObject: true });
       processedBuffer = data;
+      canonicalFormat = "jpeg";
+      canonicalMime = "image/jpeg";
       effectiveWidth = info.width;
       effectiveHeight = info.height;
-    } else if (detectedFormat === "png") {
+    } else if (detectedFormat === "png" || (detectedFormat === "tiff" && metadata.hasAlpha)) {
       const { data, info } = await sharp(buffer, { limitInputPixels: MAX_INPUT_PIXELS })
         .rotate()
         .png({ compressionLevel: 8 })
         .toBuffer({ resolveWithObject: true });
       processedBuffer = data;
+      canonicalFormat = "png";
+      canonicalMime = "image/png";
       effectiveWidth = info.width;
       effectiveHeight = info.height;
     } else if (detectedFormat === "webp" || detectedFormat === "heif") {
@@ -319,6 +506,13 @@ export async function validateAndProcessImage(
       effectiveHeight = info.height;
     }
   } catch {
+    if (detectedFormat === "tiff") {
+      throw new AppError(
+        400,
+        "INVALID_FILE_CONTENT",
+        "Could not convert TIFF image. Please export it as JPG or PNG and try again."
+      );
+    }
     // If re-encoding fails, metadata was already verified; retain original verified buffer
     processedBuffer = buffer;
   }

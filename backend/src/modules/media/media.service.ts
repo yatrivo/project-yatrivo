@@ -19,7 +19,11 @@ import type {
   MediaReferenceInfo,
   MediaVariantsRecord
 } from "./media.types";
-import { generateImageVariants, validateAndProcessImage } from "../../utils/imageValidation";
+import {
+  generateImageVariants,
+  normalizeImageFilename,
+  validateAndProcessImage
+} from "../../utils/imageValidation";
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
 
@@ -107,7 +111,8 @@ export const mediaService = {
       }
     }
 
-    const key = generateStorageKey(rawCategory, file.originalname, {
+    const effectiveFilename = normalizeImageFilename(file.originalname, processed.format);
+    const key = generateStorageKey(rawCategory, effectiveFilename, {
       destinationSlug: resolvedDestSlug,
       isReview
     });

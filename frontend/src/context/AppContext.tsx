@@ -430,9 +430,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const showToast = useCallback((message: string, type: Toast["type"] = "success") => {
     const id = String(++toastIdCounter);
     setToasts((prev) => [...prev, { id, message, type }]);
+    const duration = type === "error" ? 6000 : 3500;
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3500);
+    }, duration);
   }, []);
 
   // Auto-verify / rehydrate persisted session in the background

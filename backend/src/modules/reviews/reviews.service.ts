@@ -2,7 +2,7 @@ import { AppError } from "../../errors/AppError";
 import { logger } from "../../config/logger";
 import { env } from "../../config/env";
 import { generateStorageKey, uploadBufferToStorage } from "../../storage/s3";
-import { validateAndProcessImage } from "../../utils/imageValidation";
+import { normalizeImageFilename, validateAndProcessImage } from "../../utils/imageValidation";
 import { mediaRepository } from "../media/media.repository";
 import { reviewsRepository } from "./reviews.repository";
 import { whatsAppService } from "../../services/whatsapp/whatsapp.service";
@@ -257,7 +257,8 @@ export const reviewsService = {
 
     // 4. Force category server-side to 'reviews' and resolve destinationSlug from verified tokenContext
     const destinationSlug = tokenContext.destinationSlug || "general";
-    const key = generateStorageKey("reviews", file.originalname, {
+    const effectiveFilename = normalizeImageFilename(file.originalname, processed.format);
+    const key = generateStorageKey("reviews", effectiveFilename, {
       destinationSlug,
       isReview: true
     });

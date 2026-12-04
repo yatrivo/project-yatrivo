@@ -4,7 +4,7 @@ export default function ToastContainer() {
   const { toasts } = useApp();
   if (!toasts.length) return null;
   return (
-    <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[200] flex flex-col gap-2 items-center pointer-events-none">
+    <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[10050] flex flex-col gap-2 items-center pointer-events-none">
       {toasts.map((t) => (
         <div
           key={t.id}

@@ -798,8 +798,10 @@ export default function AdminDestinations() {
           </div>
           <h3 className="font-semibold text-gray-800 mb-1">No destinations found</h3>
           <p className="text-sm text-gray-500 max-w-sm mx-auto">
-            {search || tagFilter !== "All" || statusFilter !== "all"
-              ? "Try adjusting your filters or search keywords."
+            {search || statusFilter !== "all"
+              ? statusFilter === "archived" && !search
+                ? "There are no archived destinations right now."
+                : "Try adjusting your filters or search keywords."
               : "Get started by adding your first destination."}
           </p>
         </div>

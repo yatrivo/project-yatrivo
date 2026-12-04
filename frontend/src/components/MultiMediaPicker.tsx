@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { mediaApi, type MediaAsset } from "@/api/media";
 import { useApp } from "@/context/AppContext";
 import type { MediaContext } from "./MediaPicker";
+import { ACCEPTED_IMAGE_INPUT, validateImageBatchForUpload } from "@/utils/imageUpload";
 
 export interface MultiMediaPickerProps {
   values: string[];
@@ -45,6 +46,7 @@ export default function MultiMediaPicker({
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<{ completed: number; total: number } | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [uploadWarnings, setUploadWarnings] = useState<string[]>([]);
 
   // Hidden native file input for direct multiple upload
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -118,9 +120,13 @@ export default function MultiMediaPicker({
 
   // Handle direct file uploads (multiple files supported)
   const handleDirectUploadFiles = async (fileList: FileList | File[]) => {
-    const rawFiles = Array.from(fileList).filter((f) => f.type.startsWith("image/"));
+    setUploadWarnings([]);
+    const { validFiles: rawFiles, warnings } = validateImageBatchForUpload(fileList);
+    if (warnings.length > 0) {
+      setUploadWarnings(warnings);
+      showToast(warnings.join(" "), "error");
+    }
     if (rawFiles.length === 0) {
-      showToast("Please choose valid image files (PNG, JPG, WEBP, GIF)", "error");
       return;
     }
 
@@ -134,7 +140,9 @@ export default function MultiMediaPicker({
     }
 
     if (filesToUpload.length === 0) {
-      showToast(`Maximum capacity of ${maxImages} images reached.`, "error");
+      const maxMsg = `Maximum capacity of ${maxImages} images reached.`;
+      setUploadWarnings((prev) => [...prev, maxMsg]);
+      showToast(maxMsg, "error");
       return;
     }
 
@@ -142,6 +150,7 @@ export default function MultiMediaPicker({
     setUploadProgress({ completed: 0, total: filesToUpload.length });
 
     try {
+      const serverErrors: string[] = [];
       const uploadedAssets = await mediaApi.uploadBatch(
         filesToUpload,
         {
@@ -152,20 +161,34 @@ export default function MultiMediaPicker({
         },
         (completed, total) => {
           setUploadProgress({ completed, total });
+        },
+        (errs) => {
+          for (const e of errs) {
+            serverErrors.push(e.message);
+          }
         }
       );
 
-      const newUrls = uploadedAssets.map((a) => a.url);
-      const newIds = uploadedAssets.map((a) => a.id);
+      if (uploadedAssets.length > 0) {
+        const newUrls = uploadedAssets.map((a) => a.url);
+        const newIds = uploadedAssets.map((a) => a.id);
 
-      onChange([...values, ...newUrls], [...(mediaIds || []), ...newIds]);
-      showToast(
-        `Uploaded and added ${uploadedAssets.length} image${uploadedAssets.length > 1 ? "s" : ""} successfully.`,
-        "success"
-      );
-      if (modalOpen) setModalOpen(false);
+        onChange([...values, ...newUrls], [...(mediaIds || []), ...newIds]);
+        showToast(
+          `Uploaded and added ${uploadedAssets.length} image${uploadedAssets.length > 1 ? "s" : ""} successfully.`,
+          "success"
+        );
+      }
+
+      if (serverErrors.length > 0) {
+        setUploadWarnings((prev) => [...prev, ...serverErrors]);
+        showToast(serverErrors.join(" "), "error");
+      } else if (warnings.length === 0 && modalOpen) {
+        setModalOpen(false);
+      }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to upload images";
+      setUploadWarnings((prev) => [...prev, msg]);
       showToast(msg, "error");
     } finally {
       setIsUploading(false);
@@ -261,7 +284,7 @@ export default function MultiMediaPicker({
         ref={fileInputRef}
         type="file"
         multiple
-        accept="image/jpeg,image/png,image/webp,image/gif"
+        accept={ACCEPTED_IMAGE_INPUT}
         onChange={handleNativeFileChange}
         className="sr-only"
         disabled={disabled || isUploading || isAtMax}
@@ -269,6 +292,23 @@ export default function MultiMediaPicker({
 
       {/* Main Container */}
       <div className="bg-white rounded-xl border border-[#e2e8f0] p-3.5 shadow-2xs space-y-3">
+        {uploadWarnings.length > 0 && (
+          <div className="bg-red-50 border border-red-200 rounded-lg px-3 py-2 text-xs text-red-700 flex items-start justify-between gap-2">
+            <ul className="list-disc list-inside space-y-0.5">
+              {uploadWarnings.map((w, i) => (
+                <li key={i}>{w}</li>
+              ))}
+            </ul>
+            <button
+              type="button"
+              onClick={() => setUploadWarnings([])}
+              className="text-red-500 hover:text-red-700 font-bold shrink-0 cursor-pointer"
+              aria-label="Dismiss warnings"
+            >
+              ✕
+            </button>
+          </div>
+        )}
         {/* Existing Images Grid */}
         {values.length > 0 && (
           <div className="space-y-2">
@@ -426,8 +466,8 @@ export default function MultiMediaPicker({
               </p>
               <p className="text-[10px] text-[#718096] mt-0.5">
                 {maxImages !== undefined
-                  ? `Select up to ${remainingSlots} more image${remainingSlots > 1 ? "s" : ""} (PNG, JPG, WEBP)`
-                  : "Select multiple image files at once (PNG, JPG, WEBP)"}
+                  ? `Select up to ${remainingSlots} more image${remainingSlots > 1 ? "s" : ""} (JPG, PNG, WebP, HEIC/HEVC up to 10MB)`
+                  : "Select multiple image files at once (JPG, PNG, WebP, HEIC/HEVC up to 10MB)"}
               </p>
             </div>
 
@@ -527,7 +567,7 @@ export default function MultiMediaPicker({
                     ref={modalFileInputRef}
                     type="file"
                     multiple
-                    accept="image/jpeg,image/png,image/webp,image/gif"
+                    accept={ACCEPTED_IMAGE_INPUT}
                     onChange={handleNativeFileChange}
                     className="sr-only"
                     disabled={isUploading}
@@ -547,6 +587,23 @@ export default function MultiMediaPicker({
 
               {/* Filter Bar */}
               <div className="p-4 bg-[#f7f8f5] border-b border-[#e2e8f0] space-y-3 shrink-0">
+                {uploadWarnings.length > 0 && (
+                  <div className="bg-red-50 border border-red-200 rounded-lg px-3 py-2 text-xs text-red-700 flex items-start justify-between gap-2">
+                    <ul className="list-disc list-inside space-y-0.5">
+                      {uploadWarnings.map((w, i) => (
+                        <li key={i}>{w}</li>
+                      ))}
+                    </ul>
+                    <button
+                      type="button"
+                      onClick={() => setUploadWarnings([])}
+                      className="text-red-500 hover:text-red-700 font-bold shrink-0 cursor-pointer"
+                      aria-label="Dismiss warnings"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                )}
                 <div className="flex flex-col sm:flex-row gap-2.5">
                   <div className="relative flex-1">
                     <svg className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#a0aec0]" fill="none" stroke="currentColor" viewBox="0 0 24 24">

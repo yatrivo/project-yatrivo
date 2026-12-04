@@ -189,9 +189,32 @@ export const mediaApi = {
       }
     }
 
-    const body = await res.json();
+    const rawText = await res.text();
+    let body: any = null;
+    try {
+      body = rawText ? JSON.parse(rawText) : null;
+    } catch {
+      body = null;
+    }
+
     if (!res.ok) {
-      throw new Error(body?.error?.message || "Failed to upload file");
+      if (body?.error?.message) {
+        throw new Error(body.error.message);
+      }
+      if (res.status === 413) {
+        throw new Error(`"${file.name}" exceeds the server upload size limit (max 10MB).`);
+      }
+      if (res.status === 401 || res.status === 403) {
+        throw new Error("Your admin session expired or lacks permission. Please sign in again.");
+      }
+      if (res.status >= 500) {
+        throw new Error(`Server error (${res.status}) while uploading "${file.name}". Please try again.`);
+      }
+      throw new Error(`Failed to upload "${file.name}" (HTTP ${res.status}).`);
+    }
+
+    if (!body?.data) {
+      throw new Error(`Unexpected response from server while uploading "${file.name}".`);
     }
 
     if (options?.showInGallery) {
@@ -213,10 +236,12 @@ export const mediaApi = {
       altText?: string;
       showInGallery?: boolean;
     },
-    onProgress?: (completed: number, total: number) => void
+    onProgress?: (completed: number, total: number) => void,
+    onErrors?: (errors: { file: File; message: string }[]) => void
   ): Promise<MediaAsset[]> {
     if (!files.length) return [];
     const results: MediaAsset[] = new Array(files.length);
+    const errors: { file: File; message: string }[] = [];
     let completed = 0;
     const concurrency = Math.min(3, files.length);
     let currentIndex = 0;
@@ -232,6 +257,9 @@ export const mediaApi = {
             label: itemLabel
           });
           results[index] = asset;
+        } catch (err: unknown) {
+          const msg = err instanceof Error ? err.message : `Failed to upload "${file.name}"`;
+          errors.push({ file, message: msg.includes(file.name) ? msg : `"${file.name}": ${msg}` });
         } finally {
           completed++;
           onProgress?.(completed, files.length);
@@ -241,6 +269,14 @@ export const mediaApi = {
 
     const workers = Array.from({ length: concurrency }, () => worker());
     await Promise.all(workers);
+
+    if (errors.length > 0) {
+      if (onErrors) {
+        onErrors(errors);
+      } else if (errors.length === files.length) {
+        throw new Error(errors.map((e) => e.message).join(" | "));
+      }
+    }
 
     return results.filter(Boolean);
   },

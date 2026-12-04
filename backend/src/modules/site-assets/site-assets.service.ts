@@ -8,7 +8,7 @@ import {
 import { siteAssetsRepository } from "./site-assets.repository";
 import type { SiteAssetDto } from "./site-assets.types";
 
-import { validateAndProcessImage } from "../../utils/imageValidation";
+import { normalizeImageFilename, validateAndProcessImage } from "../../utils/imageValidation";
 
 const ALLOWED_MIME_TYPES = new Set([
   "image/jpeg",
@@ -62,7 +62,8 @@ export const siteAssetsService = {
     const processed = await validateAndProcessImage(file.buffer, file.mimetype);
 
     // Generate a clean S3 key under site/ prefix
-    const key = generateStorageKey(`site/${existing.groupName}`, file.originalname);
+    const effectiveFilename = normalizeImageFilename(file.originalname, processed.format);
+    const key = generateStorageKey(`site/${existing.groupName}`, effectiveFilename);
 
     // Upload to S3
     const uploaded = await uploadBufferToStorage({
